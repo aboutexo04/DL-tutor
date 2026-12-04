@@ -96,22 +96,32 @@ async function generateContent(options: {
   responseSchema?: Schema;
 }): Promise<string | undefined> {
   const ai = new GoogleGenAI({ apiKey: requireApiKey() });
-  try {
-    const response = await ai.models.generateContent({
-      model: resolveModel(),
-      contents: options.contents,
-      config: {
-        systemInstruction: options.systemInstruction,
-        responseMimeType: options.responseSchema ? "application/json" : undefined,
-        responseSchema: options.responseSchema,
-      },
-    });
-    return response.text;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error("Gemini request failed:", redact(message));
-    throw new HttpError(502, "Gemini 요청에 실패했습니다.");
+  const maxAttempts = 2;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const response = await ai.models.generateContent({
+        model: resolveModel(),
+        contents: options.contents,
+        config: {
+          systemInstruction: options.systemInstruction,
+          responseMimeType: options.responseSchema ? "application/json" : undefined,
+          responseSchema: options.responseSchema,
+        },
+      });
+      return response.text;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`Gemini request failed (attempt ${attempt}/${maxAttempts}):`, redact(message));
+      if (attempt < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        continue;
+      }
+      throw new HttpError(502, "Gemini 요청에 실패했습니다. 잠시 후 다시 시도해주세요.");
+    }
   }
+
+  return undefined;
 }
 
 function parseModelJson(text: string | undefined): unknown {
@@ -228,6 +238,9 @@ async function evaluateSubmission(params: unknown): Promise<{ feedback: string; 
   const userCode = record.userCode;
   if (!isStringWithin(userCode, 100_000)) {
     throw new HttpError(400, "userCode가 올바르지 않습니다.");
+  }
+  if (!userCode.trim()) {
+    throw new HttpError(400, "제출할 코드를 작성해주세요.");
   }
 
   const prompt = `

@@ -1,4 +1,5 @@
 import React, { useState, useCallback } from 'react';
+import { AlertCircle, X } from 'lucide-react';
 import TopicSelector from './components/TopicSelector';
 import ProblemView from './components/ProblemView';
 import CodeEditor from './components/CodeEditor';
@@ -9,6 +10,7 @@ const App: React.FC = () => {
   const [topic, setTopic] = useState<Topic>(Topic.BASICS);
   const [difficulty, setDifficulty] = useState<Difficulty>(Difficulty.JUNIOR);
   const [currentProblem, setCurrentProblem] = useState<Problem | null>(null);
+  const [problemMeta, setProblemMeta] = useState<{ topic: Topic; difficulty: Difficulty } | null>(null);
   const [userCode, setUserCode] = useState<string>('');
   const [loadingState, setLoadingState] = useState<LoadingState>('idle');
   const [evaluation, setEvaluation] = useState<{ feedback: string; score: number; isCorrect: boolean } | null>(null);
@@ -16,14 +18,17 @@ const App: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const handleGenerateProblem = async () => {
+    const targetTopic = topic;
+    const targetDifficulty = difficulty;
     setLoadingState('generating_problem');
     setError(null);
     setEvaluation(null);
     setHintsRevealed(0);
     
     try {
-      const problem = await GeminiService.generateProblem(topic, difficulty);
+      const problem = await GeminiService.generateProblem(targetTopic, targetDifficulty);
       setCurrentProblem(problem);
+      setProblemMeta({ topic: targetTopic, difficulty: targetDifficulty });
       setUserCode(problem.starterCode);
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : "문제 생성에 실패했습니다. 다시 시도해주세요.");
@@ -34,7 +39,7 @@ const App: React.FC = () => {
   };
 
   const handleSubmit = async () => {
-    if (!currentProblem) return;
+    if (!currentProblem || !userCode.trim()) return;
     
     setLoadingState('evaluating');
     setError(null);
@@ -71,20 +76,34 @@ const App: React.FC = () => {
         onSelectDifficulty={setDifficulty}
         onGenerate={handleGenerateProblem}
         disabled={loadingState !== 'idle'}
+        isGenerating={loadingState === 'generating_problem'}
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col md:flex-row h-full relative">
+      <main className="flex-1 min-w-0 flex flex-col md:flex-row h-full relative">
         {error && (
-           <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-50 bg-red-600 text-white px-4 py-2 rounded shadow-lg animate-bounce">
-             {error}
+           <div
+             role="alert"
+             className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-md w-[calc(100%-2rem)] bg-red-600/95 backdrop-blur text-white px-4 py-3 rounded-lg shadow-xl border border-red-400/40 flex items-center gap-3 text-sm"
+           >
+             <AlertCircle size={18} className="shrink-0" />
+             <span className="flex-1">{error}</span>
+             <button
+               onClick={() => setError(null)}
+               aria-label="오류 닫기"
+               className="p-1 rounded hover:bg-red-700/80 transition-colors shrink-0"
+             >
+               <X size={16} />
+             </button>
            </div>
         )}
 
         {/* Left Panel: Problem Description & Feedback */}
-        <div className="w-full md:w-1/2 h-1/2 md:h-full flex flex-col bg-slate-900 border-r border-slate-800">
+        <div className="w-full md:w-1/2 min-w-0 h-1/2 md:h-full flex flex-col bg-slate-900 border-r border-slate-800">
           <ProblemView 
             problem={currentProblem}
+            topic={problemMeta?.topic ?? null}
+            difficulty={problemMeta?.difficulty ?? null}
             loadingState={loadingState}
             hintsRevealed={hintsRevealed}
             onRevealHint={handleRevealHint}
@@ -93,7 +112,7 @@ const App: React.FC = () => {
         </div>
 
         {/* Right Panel: Code Editor */}
-        <div className="w-full md:w-1/2 h-1/2 md:h-full">
+        <div className="w-full md:w-1/2 min-w-0 h-1/2 md:h-full">
           <CodeEditor 
             code={userCode}
             onChange={setUserCode}
